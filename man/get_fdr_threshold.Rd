@@ -6,7 +6,7 @@
 \usage{
 get_fdr_threshold(
   full_mgf,
-  full_fdr_mgf,
+  full_fdr_mgf = data.frame(),
   aa_seq,
   protein_mass,
   score = c("pearson", "cosine", "NRMSE"),
@@ -17,7 +17,8 @@ get_fdr_threshold(
   cosine_score_correction = 1,
   minimal_isotope_sequence = c(-2, -1, 0, 1, 2),
   show_plot = TRUE,
-  plot_bins = 0.006
+  plot_bins = 0.006,
+  n_runs = 25
 )
 }
 \arguments{
@@ -58,6 +59,8 @@ to the base profile required to validate and trim isotope fit profiles. Default 
 binned counts alongside the derived threshold boundary. Default is \code{TRUE}.}
 
 \item{plot_bins}{\code{numeric}. Bin width size used to cluster matching score counts inside the target-decoy visual plot. Default is \code{0.006}.}
+
+\item{n_runs}{\code{numeric}. The number of scrambled isotopes sequences per spectrum. Default is \code{25}.}
 }
 \value{
 \code{numeric}. The calculated score threshold value corresponding to the exact

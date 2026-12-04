@@ -11,7 +11,6 @@ Description: IsoTrac deconvolutes hRp-DIA-PTCR data using isotope matching.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.3
 URL: https://github.com/riley-research/IsoTrac
 BugReports: https://github.com/riley-research/IsoTrac/issues
 Imports: 
@@ -26,6 +25,8 @@ Imports:
     qpdf,
     future,
     future.apply,
-    ggplot2
+    ggplot2,
+    progressr
 LinkingTo: 
     Rcpp
+Config/roxygen2/version: 8.1.2

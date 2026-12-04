@@ -6,28 +6,38 @@ export(generate_fdr_spectra)
 export(get_fdr_threshold)
 export(import_spectra)
 export(plot_spectra)
-importFrom(dplyr,.data)
-importFrom(dplyr,arrange)
-importFrom(dplyr,bind_rows)
-importFrom(dplyr,filter)
-importFrom(dplyr,lead)
-importFrom(dplyr,mutate)
-importFrom(dplyr,reframe)
-importFrom(foreach,"%do%")
-importFrom(foreach,"%dopar%")
-importFrom(ggplot2,aes)
-importFrom(ggplot2,element_blank)
-importFrom(ggplot2,element_text)
-importFrom(ggplot2,geom_line)
-importFrom(ggplot2,geom_text)
-importFrom(ggplot2,ggplot)
-importFrom(ggplot2,labs)
-importFrom(ggplot2,scale_x_continuous)
-importFrom(ggplot2,theme)
-importFrom(ggplot2,theme_bw)
-importFrom(grDevices,dev.off)
-importFrom(grDevices,pdf)
+importFrom(dplyr,
+  .data,
+  arrange,
+  bind_rows,
+  filter,
+  lead,
+  mutate,
+  reframe
+)
+importFrom(foreach,
+  "%do%",
+  "%dopar%"
+)
+importFrom(ggplot2,
+  aes,
+  element_blank,
+  element_text,
+  geom_line,
+  geom_text,
+  ggplot,
+  labs,
+  scale_x_continuous,
+  theme,
+  theme_bw
+)
+importFrom(grDevices,
+  dev.off,
+  pdf
+)
 importFrom(magrittr,"%>%")
-importFrom(rlang,":=")
-importFrom(rlang,.data)
+importFrom(rlang,
+  ":=",
+  .data
+)
 useDynLib(IsoTrac, .registration = TRUE)
