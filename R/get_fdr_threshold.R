@@ -32,6 +32,7 @@
 #' @param show_plot \code{logical}. If \code{TRUE}, prints a line plot comparing target and decoy score
 #'   binned counts alongside the derived threshold boundary. Default is \code{TRUE}.
 #' @param plot_bins \code{numeric}. Bin width size used to cluster matching score counts inside the target-decoy visual plot. Default is \code{0.006}.
+#' @param n_runs \code{numeric}. The number of scrambled isotopes sequences per spectrum. Default is \code{25}.
 #'
 #' @return \code{numeric}. The calculated score threshold value corresponding to the exact
 #'   target FDR allocation parameter restriction.
@@ -53,12 +54,13 @@
 #'   cutoff = 0.01
 #' )
 #' }
-get_fdr_threshold <- function(full_mgf, full_fdr_mgf, aa_seq, protein_mass,
+get_fdr_threshold <- function(full_mgf, full_fdr_mgf = data.frame(), aa_seq, protein_mass,
                               score = c("pearson", "cosine", "NRMSE"), number_of_cores = 1,
                               isotope_peaks_included = 3, cutoff = 0.01,
                               ppm_tolerance = 20, cosine_score_correction = 1,
                               minimal_isotope_sequence = c(-2, -1, 0, 1, 2),
-                              show_plot = TRUE, plot_bins = 0.006) {
+                              show_plot = TRUE, plot_bins = 0.006,
+                              n_runs = 25) {
   full_mgf <- full_mgf |>
     dplyr::filter(!is.na(.data$centroided_intensity))
 
@@ -69,13 +71,37 @@ get_fdr_threshold <- function(full_mgf, full_fdr_mgf, aa_seq, protein_mass,
     targets <- return_max_cor_scores_cpp(full_mgf, aa_seq, protein_mass,
                                      isotope_peaks_included, ppm_tolerance,
                                      cosine_score_correction,
-                                     minimal_isotope_sequence, score)
+                                     minimal_isotope_sequence, score,
+                                     type = "target")
 
     message("Calculating decoy scores scores.")
-    decoys <- return_max_cor_scores_cpp(full_fdr_mgf, aa_seq, protein_mass,
-                                    isotope_peaks_included, ppm_tolerance,
-                                    cosine_score_correction,
-                                    minimal_isotope_sequence, score)
+    decoys_list <- vector("list", n_runs)
+    set.seed(11)
+
+    for (i in seq_len(n_runs)) {
+
+      decoys_list[[i]] <- return_max_cor_scores_cpp(
+        full_mgf, aa_seq, protein_mass,
+        isotope_peaks_included, ppm_tolerance,
+        cosine_score_correction,
+        minimal_isotope_sequence, score,
+        type = "decoy"
+      )
+
+      cat(sprintf("\rCalculating decoy scores: %d%% (%d/%d)",
+                  round(i / n_runs * 100), i, n_runs),
+          flush = TRUE)
+    }
+
+    cat("\n")
+
+    decoys <- unlist(decoys_list, use.names = FALSE)
+
+    #decoys <- return_max_cor_scores_cpp(full_mgf, aa_seq, protein_mass,
+    #                                isotope_peaks_included, ppm_tolerance,
+    #                                cosine_score_correction,
+    #                                minimal_isotope_sequence, score,
+    #                                type = "decoy")
   }else {
     message("Calculating target scores.")
     targets <- return_max_cor_scores_parallel_cpp(
@@ -87,22 +113,61 @@ get_fdr_threshold <- function(full_mgf, full_fdr_mgf, aa_seq, protein_mass,
       cosine_score_correction,
       minimal_isotope_sequence,
       score,
-      number_of_cores
+      number_of_cores,
+      type = "target"
     )
 
     message("Calculating decoy scores scores.")
-    decoys <- return_max_cor_scores_parallel_cpp(
-      full_fdr_mgf,
-      aa_seq,
-      protein_mass,
-      isotope_peaks_included,
-      ppm_tolerance,
-      cosine_score_correction,
-      minimal_isotope_sequence,
-      score,
-      number_of_cores
+    isotopes <- get(
+      "isotopes",
+      envir = asNamespace("enviPat")
     )
-  }
+    old_plan <- future::plan()
+
+    future::plan(
+      future::multisession,
+      workers = number_of_cores
+    )
+
+    on.exit(future::plan(old_plan), add = TRUE)
+
+    decoys_list <- progressr::with_progress({
+
+      set.seed(11)
+
+      p <- progressr::progressor(along = seq_len(n_runs))
+
+      future.apply::future_lapply(
+        seq_len(n_runs),
+
+        function(i) {
+
+          result <- return_max_cor_scores_cpp(
+            full_mgf,
+            aa_seq,
+            protein_mass,
+            isotope_peaks_included,
+            ppm_tolerance,
+            cosine_score_correction,
+            minimal_isotope_sequence,
+            score,
+            type = "decoy",
+            isotopes = isotopes
+          )
+
+          p(sprintf("Decoy %d/%d", i, n_runs))
+
+          result
+        },
+
+        future.seed = TRUE,
+
+        future.packages = c("Rcpp", "enviPat", "IsoTrac")
+      )
+    })
+
+    decoys <- unlist(decoys_list, use.names = FALSE)
+    }
 
   if (score == "NRMSE") {
     cutoff_value <- compute_qvalues(targets, decoys, cutoff, dec = FALSE)
@@ -111,7 +176,7 @@ get_fdr_threshold <- function(full_mgf, full_fdr_mgf, aa_seq, protein_mass,
   }
 
   if (show_plot) {
-    plot_fdr_results(targets, decoys, cutoff_value, plot_bins)
+    plot_fdr_results(targets, decoys, cutoff_value, plot_bins, n_runs)
   }
 
   cutoff_value
@@ -125,7 +190,8 @@ return_max_cor_scores_parallel_cpp <- function(spectrum,
                                                cosine_score_correction,
                                                minimal_isotope_sequence,
                                                score,
-                                               number_of_cores) {
+                                               number_of_cores,
+                                               type) {
 
   if (score == "pearson") {
     col_number <- 1
@@ -162,6 +228,10 @@ return_max_cor_scores_parallel_cpp <- function(spectrum,
       isotope_peaks_included,
       isotopes = isotopes
     )
+
+    if (type == "decoy") {
+      isotope_template$intensity <- sample(isotope_template$intensity, length(isotope_template$intensity), replace = FALSE)
+    }
 
     cor_vec <- vapply(temp_spectrum$mz, function(x) {
       # IsotopeExtractor:::isotopefit_opt_cpp(
@@ -276,7 +346,8 @@ return_max_cor_scores <- function(spectrum, aa_seq, protein_mass,
 return_max_cor_scores_cpp <- function(spectrum, aa_seq, protein_mass,
                                   isotope_peaks_included, ppm_tolerance,
                                   cosine_score_correction,
-                                  minimal_isotope_sequence, score) {
+                                  minimal_isotope_sequence, score, type,
+                                  isotopes = FALSE) {
 
   if (score == "pearson") {
     col_number <- 1
@@ -291,9 +362,21 @@ return_max_cor_scores_cpp <- function(spectrum, aa_seq, protein_mass,
 
   max_vec <- vapply(spectrum_list, function(temp_spectrum) {
 
-    isotope_template <- get_isotope_template(temp_spectrum,
-                                             aa_seq, protein_mass,
-                                             isotope_peaks_included)
+    if(identical(isotopes, FALSE)) {
+      isotope_template <- get_isotope_template(temp_spectrum,
+                                               aa_seq, protein_mass,
+                                               isotope_peaks_included)
+    }else{
+      isotope_template <- get_isotope_template(temp_spectrum,
+                                               aa_seq, protein_mass,
+                                               isotope_peaks_included,
+                                               isotopes)
+      }
+
+
+    if (type == "decoy") {
+      isotope_template$intensity <- sample(isotope_template$intensity, length(isotope_template$intensity), replace = FALSE)
+    }
 
     cor_vec <- vapply(temp_spectrum$mz, function(x) {
       isotopefit_opt_cpp(
@@ -336,7 +419,7 @@ get_isotope_template <- function(spectrum, aa_seq, protein_mass,
                                            N = 0, O = 0, S = 0, P = 0))
   }
 
-  if (identical(isotopes, FALSE)) {
+  if (identical(isotopes, FALSE) || is.null(isotopes)) {
     isotopes <- get("isotopes", envir = asNamespace("enviPat"))
   }
 
@@ -643,9 +726,11 @@ isotopefit_opt <- function(spectrum, isotope_template, poi,
 }
 
 compute_qvalues <- function(targets, decoys, cutoff, dec = TRUE) {
-  correction <- 1
+#  correction <- 1
   targets <- as.numeric(as.vector(unlist(targets)))
   decoys <- as.numeric(as.vector(unlist(decoys)))
+
+  correction <- length(targets) / length(decoys)
 
   scores <- c(targets, decoys)
   labels <- c(rep(1, length(targets)),
@@ -673,7 +758,7 @@ compute_qvalues <- function(targets, decoys, cutoff, dec = TRUE) {
   }
 }
 
-plot_fdr_results <- function(target_scores, decoy_scores, cutoff_value, plot_bins) {
+plot_fdr_results <- function(target_scores, decoy_scores, cutoff_value, plot_bins, n_runs) {
   target_df <- data.frame(score = as.vector(unlist(target_scores)),
                           type = "target") |>
     dplyr::filter(.data$score != 0 & .data$score != 999) |>
@@ -689,7 +774,8 @@ plot_fdr_results <- function(target_scores, decoy_scores, cutoff_value, plot_bin
 
   decoy_df$bin <- binner(decoy_df$score, plot_bins)
   decoy_df <- decoy_df |>
-    dplyr::count(.data$bin, name = "count")
+    dplyr::count(.data$bin, name = "count")  |>
+    dplyr::mutate(count = .data$count / n_runs)
 
   print(
     ggplot2::ggplot() +
